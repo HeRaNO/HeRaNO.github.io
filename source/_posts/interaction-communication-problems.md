@@ -29,7 +29,6 @@ description: ' '
 2. 之后，交互器可以从 `inf` 读入数据并预处理；
 
    - `inf` 是 `registerInteraction` 通过命令行参数中传参配置的，此时输入是作为文件来读入的（因为 stdin 已经被管道连上了）
-
    - 应当很轻松地发现并理解，选手的输入输出都是被管道连接的，选手能读到的东西是可以被交互器控制的
    - 选手应当无法读取输入文件，这是比赛系统保证的
    - 因此，输入文件中可以写任何有助于交互过程的数据，只要交互器自己保留（作为答案或过程变量），不传递给选手就没有问题
@@ -45,8 +44,10 @@ description: ' '
 
 - DOMjudge 不处理 `tout`，而 Polygon 处理 `tout`，两者运行流有一些区别
   - DOMjudge 实现的是传统意义上的交互过程，只有交互器和选手程序进行交互，最终看交互器的结束状态和判题结果来返回判题结果
-  - Polygon 在此之上多了一步，交互器可以向 `tout` 输出数据，结束之后 Polygon 会将 `tout` 的输出内容与答案（答案指 Main Correct Solution 与交互器交互后生成的 `tout` 的输出）进行比对。最后综合交互器的判题结果和 `tout` 比对结果来返回判题结果
-  - 所以，在 Polygon 造题时，交互题 `checker` 直接选 lcmp 并且不管 `tout`，在交互器返回所有可能结果，导入 DOMjudge 就不会出问题
+  - Polygon 在此之上多了一步，交互器可以向 `tout` 输出数据，结束之后 Polygon 会使用 checker 比较 `tout` 的输出内容与答案（答案指 Main Correct Solution 与交互器交互后生成的 `tout` 的输出）来返回最终的判题结果
+  - 所以，在 Polygon 造题时，交互题 `checker` 直接选 `lcmp` 并且不管 `tout`，在交互器返回所有可能结果，导入 DOMjudge 就不会出问题
+- Polygon 支持大量交互，DOMjudge 不支持大量交互
+  - Polygon 是建在 Windows 上的，管道策略和 Linux 不同。在 Polygon 上能进行大数据量（交互器往管道里写 $3\times 10^6$ 个整数，但选手不读直接写答案，会撑爆管道）和高次数（$10^4$ 组数据，每组数据交互 $20$ 次，单次交互一个 $100$ 以内整数）交互，但 DOMjudge 目前做不到，尤其是高次数方面（因为需要 `runpipe` 转发），出题人需要控制交互次数和交互数据量，不要出过多次数的交互（可能最多 $5\times 10^4$ 次）
 
 ## 通信题后台运行流程
 
@@ -56,18 +57,21 @@ description: ' '
 
 ### Polygon
 
-Polygon 上只支持选手程序运行最多两次。如果要在 Polygon 上造通信，必须勾选 `Is problem interactive`，在 `Advanced` 页面勾选 `Run solutions twice`。`Interactive second invocation` 是指第二次运行是不是按交互题运行，因为第一次运行一定是按交互题运行的。
+Polygon 上只支持选手程序运行最多两次。如果要在 Polygon 上造通信，必须勾选 `Is problem interactive`，在 `Advanced` 页面勾选 `Run solutions twice`。`Interactive second invocation` 是指第二次运行是不是按交互题运行，按照题目需要来选，因为第一次运行一定是按交互题运行的。
 
 如果不勾选 `Interactive second invocation`，运行流程大致如下：
 
 1. 第一次运行：交互器与选手交互，交互器需要将下一次运行的输入写到 `tout` 中，如果这次交互发现选手输出有问题可以直接返回 WA，系统不会进行第二次运行
-2. 第二次运行：系统自动把上一次写到 `tout` 的内容当做选手程序的输入，选手程序按传统方式运行
-3. 最后，交互器作为 checker 比较选手第二次运行的输出与答案
+2. 第二次运行：系统自动把上一次写到 `tout` 的内容当做选手程序的输入，选手程序按传统方式运行，这一期间交互器不运行
+3. 最后，Polygon 使用配置的 checker 比较最初的输入，选手第二次运行的输出与答案，得到最终结果，这一期间交互器也不运行
 
 如果勾选 `Interactive second invocation`，运行流程大致如下：
 
 1. 第一次运行：交互器与选手交互，交互器需要将下一次运行的输入写到 `tout` 中，如果这次交互发现选手输出有问题可以直接返回 WA，系统不会进行第二次运行
-2. 第二次运行：交互器还是与选手交互，还是如同交互题的交互过程
+2. 第二次运行：交互器还是与选手交互，还是如同交互题的交互过程，这两次运行都是与交互器交互
+3. 最后，Polygon 使用配置的 checker 比较最初的输入，选手和 Main Correct Sol 交互器第二次运行产生的 `tout`，得到最终结果
+
+Polygon 上不支持第一轮任意写文件来为第二轮传递状态。如果可以的话，建议通过答案文件来实现最后的比较。如果绕不开轮次间传递状态，只能使用两次都交互的形式确保选手读不到状态。但由于可能输入过大，仍需为 DOMjudge 实现可以避免向管道输出大量数据的状态传递方式。
 
 ### DOMjudge
 
@@ -80,17 +84,21 @@ DOMjudge 并没有解耦选手程序每次运行时的模型。如果 Types 选�
 
 如果只选了 `multi-pass`，运行流程大致如下：
 
-1. 第一次运行：选手正常进行一次传统形式的运行，交互器需根据选手输出与第一次输入准备 `nextpass.in`；
-2. 第二次运行：选手正常进行一次传统形式的运行，交互器需根据选手输出与第二次输入准备 `nextpass.in`；
+1. 第一次运行：选手正常进行一次传统形式的运行，交互器需根据选手输出与第一次输入准备 `nextpass.in`
+2. 第二次运行：选手正常进行一次传统形式的运行，交互器需根据选手输出与第二次输入准备 `nextpass.in`
 3. 重复
-4. 第 $n$ 次运行（最后一次）：选手正常进行一次传统形式的运行，交互器需根据选手输出与第 $n$ 次输入判断选手程序是否正确，**不能创建 `nextpass.in`**。
+4. 第 $n$ 次运行（最后一次）：选手正常进行一次传统形式的运行，交互器需根据选手输出与第 $n$ 次输入判断选手程序是否正确，**不能创建 `nextpass.in`**
+
+在上面的每轮中，交互器都可以读取最终的答案文件，并且交互器可以在 `argv[3]` 文件夹下任意写文件来传递状态，这些状态文件自从生成后（如果交互器不主动删除）就不会消失，一直在后续轮次中可用，内容不变，因为 DOMjudge 只是简单 `cp` 了 `feedback/` 文件夹下文件，所以状态是保留的。而 Hydro 是只能将状态文件写入 `state.txt` 这个文件中的，不能任意写，剩下的与 DOMjudge 都相同。
 
 如果又选了 `interactive`，就是把每次传统方式都变成交互方式运行，区别不大。
 
 注意：
 
-- 最后一次运行前的所有运行一定要创建 `nextpass.in`。
-- 最后一次运行一定不能创建 `nextpass.in`。
+- 最后一次运行前的所有运行一定要创建 `nextpass.in`
+- 最后一次运行一定不能创建 `nextpass.in`
+- 在完全确认选手输出正确之后再创建 `nextpass.in`。如果最开始创建，但选手实际上输出有问题，会在 DOMjudge 10.x 版本产生 Internal Error
+- 由于 `quit` 里有 `tout` 关闭的逻辑，所以倒也不用显式关文件，但结束时记得关 `state.txt` 等其他文件
 
 ### 让你的交互器具备通用性
 
@@ -100,8 +108,8 @@ DOMjudge 并没有解耦选手程序每次运行时的模型。如果 Types 选�
 
 ```cpp
 #ifdef DOMJUDGE
-	tout.open(make_new_file_in_a_dir(argv[3], "nextpass.in"), std::ios_base::out);
-	ensure(tout.is_open());
+    tout.open(make_new_file_in_a_dir(argv[3], "nextpass.in"), std::ios_base::out);
+    ensure(tout.is_open());
 #endif
 ```
 
@@ -111,12 +119,24 @@ DOMjudge 并没有解耦选手程序每次运行时的模型。如果 Types 选�
 
 ```cpp
 #ifdef DOMJUDGE
-	tout.open(make_new_file_in_a_dir(argv[3], "nextpass.in"), std::ios_base::out);
-	ensure(tout.is_open());
+    registerTestlibCmd(argc, argv);
 #else
-	std::cout << ops << "\n";
-	std::cout << ori << std::endl;
+    registerInteraction(argc, argv);
 #endif
+
+// Do Something...
+
+#ifndef DOMJUDGE
+    std::cout << ops << "\n";
+    std::cout << ori << std::endl;
+#endif
+
+// Do Other Things...
+
+#ifdef DOMJUDGE
+    tout.open(make_new_file_in_a_dir(argv[3], "nextpass.in"), std::ios_base::out);
+    ensure(tout.is_open());
+#else
 ```
 
 这样的逻辑。

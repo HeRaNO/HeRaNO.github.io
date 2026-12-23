@@ -98,7 +98,8 @@ DOMjudge 并没有解耦选手程序每次运行时的模型。如果 Types 选�
 - 最后一次运行前的所有运行一定要创建 `nextpass.in`
 - 最后一次运行一定不能创建 `nextpass.in`
 - 在完全确认选手输出正确之后再创建 `nextpass.in`。如果最开始创建，但选手实际上输出有问题，会在 DOMjudge 10.x 版本产生 Internal Error
-- 由于 `quit` 里有 `tout` 关闭的逻辑，所以倒也不用显式关文件，但结束时记得关 `state.txt` 等其他文件
+- 不推荐使用 testlib 中提供的 `tout` 打开 `nextpass.in`，由于交互题可能会使用 `tout`，再打开这个流会出现问题，例如 Hydro 中交互题交互器就会打开 `tout` 流，此时不能复用
+- 打开流后注意关闭文件，但由于 `quit` 里有 `tout` 关闭的逻辑，在某些特定场景下倒也不用显式关闭
 
 ### 让你的交互器具备通用性
 
@@ -108,12 +109,12 @@ DOMjudge 并没有解耦选手程序每次运行时的模型。如果 Types 选�
 
 ```cpp
 #ifdef DOMJUDGE
-    tout.open(make_new_file_in_a_dir(argv[3], "nextpass.in"), std::ios_base::out);
-    ensure(tout.is_open());
+    std::ofstream nxtPass(make_new_file_in_a_dir(argv[3], "nextpass.in"));
+    ensure(nxtPass.is_open());
 #endif
 ```
 
-来创建这个文件。之后对 `tout` 的写入在两个平台上是一样的。
+来创建这个文件。之后对 `nxtPass` 的写入在两个平台上是一样的。
 
 又或者仅 `multipass` 类型问题，由于 Polygon 上第一次运行永远是交互，而 DOMjudge 上第一次运行可以是传统方式，所以在 Polygon 上你需要把第一次运行的输入通过 stdout 输出出来给选手程序，否则选手程序会卡死在读入上，这就需要类似：
 
@@ -134,7 +135,7 @@ DOMjudge 并没有解耦选手程序每次运行时的模型。如果 Types 选�
 // Do Other Things...
 
 #ifdef DOMJUDGE
-    tout.open(make_new_file_in_a_dir(argv[3], "nextpass.in"), std::ios_base::out);
+    std::ofstream nxtPass(make_new_file_in_a_dir(argv[3], "nextpass.in"));
     ensure(tout.is_open());
 #else
 ```
